@@ -1,0 +1,519 @@
+{
+  "name": "Receipt extractor",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        -320,
+        -64
+      ],
+      "id": "073c008e-cec7-416a-8bdc-0c50aa83ccd6",
+      "name": "Telegram Trigger"
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $('Telegram Trigger').item.json.message.photo.at(-1).file_id }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -96,
+        -64
+      ],
+      "id": "70239d09-f5b0-4398-9a98-c07c9df9c57e",
+      "name": "Get a file"
+    },
+    {
+      "parameters": {
+        "inputDataFieldName": "=data",
+        "name": "={{ $('Telegram Trigger').item.json.message.photo.at(-1).file_unique_id }}.jpg",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        928,
+        368
+      ],
+      "id": "52f47733-5c04-4e30-bdba-3a1b8d90b94f",
+      "name": "Upload file"
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4.1",
+          "mode": "list",
+          "cachedResultName": "GPT-4.1"
+        },
+        "text": "=The image is a photo of a paper receipt, sales invoice, or bank transfer confirmation, mostly from Nigeria. It may be rotated, tilted, or taken on a table, so mentally rotate it until the text is upright. Ignore the background, stamps, signatures, handwriting, barcodes, warranty text, and terms and conditions. Return ONLY a raw JSON object, with no markdown and no extra text.\n\nKeys: vendor, date, total, currency, category, reference_id, confidence\n\nRules:\n- vendor: the SELLER, meaning the business that issued the document (usually the company name in the header or logo, e.g. \"SIMS Nigeria Limited\"). Never use the customer's name. For a bank transfer, use the recipient's name.\n- date: the invoice or transaction date, converted to YYYY-MM-DD. Nigerian dates are DAY-MONTH-YEAR, so 04-03-2026 means 4 March 2026, not April 3. If a weekday is printed, use it to confirm. Ignore print times and delivery dates.\n- total: the FINAL amount to pay, as a plain number with no symbols or commas. Look for the label \"Total\", \"Total goods\", \"Grand Total\", or \"Amount Due\", and choose the largest final figure that includes VAT. Do NOT use unit price, gross total, untaxed amount, discount, VAT alone, or line items. Cross-check it against the \"amount in words\" if present. \"N 371,450.00\" becomes 371450.00.\n- currency: \"NGN\" for ₦ or N.\n- category: Meals, Travel, Software, Office, Equipment, Transfer, or Other.\n- reference_id: the main document number, labelled Invoice, Invoice No., Receipt No., Transaction No., Transaction Reference, or Order No. Copy it exactly as printed, including letters, slashes and hyphens, as a string. Prefer this over phone numbers, RC, TIN, or barcodes. If none, return null.\n- confidence: \"high\" if vendor, date and total are clear, \"medium\" if one is partly unclear, \"low\" if any is missing or guessed. A missing reference_id does not lower confidence.\n\n- Use null if you cannot read vendor, transaction reference. Never guess.",
+        "inputType": "base64",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        144,
+        -64
+      ],
+      "id": "9fbccc93-e414-42d9-8351-1c7b425420f4",
+      "name": "Analyze image",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "a6c6b604-1952-4173-ad70-12fcb1468298",
+              "leftValue": "={{ $json['0'].content[0].text }}",
+              "rightValue": "low",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        352,
+        -80
+      ],
+      "id": "6354bfa0-7b41-47c6-87c5-51c241031605",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Trx ID",
+              "lookupValue": "={{ $json.reference_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        560,
+        128
+      ],
+      "id": "4e261edf-31a0-4bba-bb5f-1496706966ec",
+      "name": "Get row(s) in sheet",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json['0'].content[0].text;\nconst clean = raw.replace(/`json|```/g, '').trim();\nreturn { json: JSON.parse(clean) };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        128
+      ],
+      "id": "94604e78-11c7-40ba-89d5-79fbd47b831e",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "becfe283-d135-45ef-91f0-e7909b265ecd",
+              "leftValue": "={{ $json['Trx ID'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "dateTime",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        736,
+        128
+      ],
+      "id": "d42e725d-1c76-4dff-882d-68e8796d04c3",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $('Code in JavaScript').item.json.date }}",
+            "Vendor": "={{ $('Code in JavaScript').item.json.vendor }}",
+            "Trx ID": "={{ $('Code in JavaScript').item.json.reference_id }}",
+            "Category": "={{ $('Code in JavaScript').item.json.category }}",
+            "Total": "={{ $('Code in JavaScript').item.json.total }}",
+            "Receipt Link": "={{ $json.thumbnailLink }}",
+            "Logged At": "={{ $now.toFormat('dd/MM/yy HH,mm,ss') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendor",
+              "displayName": "Vendor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Trx ID",
+              "displayName": "Trx ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total",
+              "displayName": "Total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Receipt Link",
+              "displayName": "Receipt Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Logged At",
+              "displayName": "Logged At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1104,
+        320
+      ],
+      "id": "6c8096a4-0e76-4517-83ca-c167ac71db47",
+      "name": "Append row in sheet"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.from.id }}",
+        "text": "=⚠️ I couldn't read this receipt clearly, so nothing was logged.\n\nPlease retake the photo:\n• Put the receipt on a flat surface\n• Use good lighting\n• Make sure the vendor, date, and total are visible\n\nThen send it again.",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        624,
+        -96
+      ],
+      "id": "3f626e30-8291-4d54-84fe-c5cb8a7ac232",
+      "name": "Send a text message"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.from.id }}",
+        "text": "=✅ Receipt logged!  Vendor: {{ $json.Vendor }} Date: {{ $json.Date }} Total: {{ $json.Total }} Category: {{ $json.Category }} Ref: {{ $json['Trx ID'] }}  Spot a mistake? Check your sheet and fix that row.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1296,
+        320
+      ],
+      "id": "26edcd05-6e5b-4f7a-b296-bc79caed0df2",
+      "name": "Send a text message2"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: $json,\n  binary: $('Get a file').first().binary\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        368
+      ],
+      "id": "aface4d3-6b91-48de-a847-13ea263e67d5",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.from.id }}",
+        "text": "   ⚠️ I couldn't read this receipt. Please retry, or send it as a Document instead of a Photo for better quality.",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        80,
+        352
+      ],
+      "id": "d749af68-e222-4c18-9cce-38a73c64284c",
+      "name": "Send an error text message"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.from.id }}",
+        "text": "=🔁 This receipt is already in your sheet, so I didn't add it again.\n\nVendor: {{ $('Code in JavaScript').item.json.vendor }}\nDate: {{ $('Code in JavaScript').item.json.date }}\nTotal: {{ $('Code in JavaScript').item.json.total }}\nRef: {{ $('Code in JavaScript').item.json.transaction_id }}\n\nIf this is a different purchase, send a clearer photo.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        944,
+        112
+      ],
+      "id": "c5d66f8b-bacf-4f9e-9c0b-fb26e2988e40",
+      "name": "Send a text message for duplicate"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get a file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a file": {
+      "main": [
+        [
+          {
+            "node": "Analyze image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload file": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze image": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send an error text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Send a text message for duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Send a text message2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Upload file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

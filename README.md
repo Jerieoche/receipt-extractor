@@ -37,6 +37,10 @@ Receipt Extractor automates the process of capturing and recording transaction d
 
 If the receipt is unreadable or already exists, the user receives an appropriate notification.
 
+## Workflow Overview
+
+![Receipt Extractor Workflow](receipt-extractor-workflow.png)
+
 ## Workflow File
 
 The exported n8n workflow JSON is included in this repository.
